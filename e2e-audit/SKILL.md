@@ -76,88 +76,79 @@ Before anything else, understand what you're auditing:
 
 Report what you found to the user before proceeding. Include the full module list with ON/OFF default status. Confirm scope if the app is very large — the user may want to audit a subset.
 
-### Phase 1: Feature Inventory
+### Phase 1: Feature Inventory FROM THE APPLICATION (NOT from tests)
 
-Enumerate every identifiable unit of behavior at ATOMIC granularity. Features too small or too obvious are exactly the ones never tested.
+**THE SINGLE MOST IMPORTANT RULE IN THIS ENTIRE SKILL:** The feature inventory comes from reading the APPLICATION SOURCE CODE — route files, page components, API handlers, database models, UI components. **NEVER derive the feature list from test files.** Test files tell you what IS tested. The application source tells you what SHOULD BE tested. You need the second one.
 
-**CRITICAL — Granularity standard:** Each row in the feature inventory must be a single, independently testable assertion. NEVER group multiple behaviors into one row. The target is 500-2000+ feature rows for a medium-to-large application.
+If you read test files to build the feature inventory, you will only find features that already have tests. Features with zero tests will be invisible. That defeats the entire purpose of the audit.
+
+**Where to find features:**
+- **Backend routes:** Read route registry files, controller files, API handler files. Every `@app.get`, `@app.post`, `router.get`, `app.use` = a feature.
+- **Frontend pages:** Read the router/App component. Every `<Route path=...>` = a page to test.
+- **Frontend components:** Read page components. Every button, form field, dropdown, toggle, modal = a feature.
+- **Database models:** Read model definitions. Every entity with CRUD endpoints = 4+ features (create, read, update, delete).
+- **CLAUDE.md / README:** These document features the app has. Use them as a checklist.
+
+**Enumerate at ATOMIC granularity.** Each row = a single independently testable behavior.
 
 **Decomposition rules:**
 
-1. **API endpoints** — one row per HTTP method × endpoint. `GET /api/v1/cinema` and `POST /api/v1/cinema` are TWO rows, not one.
-2. **Filters** — one row per individual filter option. "Filter by genre", "Filter by year", "Filter by resolution" are THREE rows, not "Filter by genre/year/resolution".
+1. **API endpoints** — one row per HTTP method × endpoint. `GET /api/v1/cinema` and `POST /api/v1/cinema` are TWO rows.
+2. **Filters** — one row per individual filter option. "Filter by genre", "Filter by year", "Filter by resolution" are THREE rows.
 3. **Sort options** — one row per sort direction. "Sort by title A-Z" and "Sort by title Z-A" are TWO rows.
-4. **CRUD operations** — one row per operation per entity. "Create movie", "Read movie detail", "Update movie metadata", "Delete movie" are FOUR rows.
-5. **Form fields** — one row per editable field on every form/entity. "Edit title", "Edit year", "Edit genre" are THREE rows.
+4. **CRUD operations** — one row per operation per entity. Create, Read, Update, Delete = FOUR rows.
+5. **Form fields** — one row per editable field on every form/entity.
 6. **UI components** — one row per distinct interactive element. "Play button visible", "Play button navigates to player" are TWO rows.
-7. **Playback controls** — one row per control. "Play/pause", "Volume", "Seek", "Fullscreen" are FOUR rows.
-8. **Keyboard shortcuts** — one row per shortcut. "Space = play/pause", "M = mute", "F = fullscreen" are THREE rows.
-9. **Roles × endpoints** — one row per role × endpoint combination in the permission matrix.
+7. **Playback controls** — one row per control. Play/pause, Volume, Seek, Fullscreen = FOUR rows.
+8. **Keyboard shortcuts** — one row per shortcut.
+9. **Roles × endpoints** — one row per role × endpoint combination.
 10. **State transitions** — one row per from→to transition.
 
-**Anti-pattern (BAD):** `Cinema > Movie List > Sort by title/year/rating/runtime/added` — this is 9 sort options collapsed into 1 row.
-**Correct (GOOD):** 9 separate rows, one per sort option.
-
-Extract from:
-- Every API route file (GET/POST/PUT/PATCH/DELETE endpoints) — one row per method × endpoint
-- Every frontend route/page — one row per page
-- Every form (decompose into individual fields) — one row per field
-- Every CRUD operation per entity — one row per operation
-- Every workflow state transition — one row per transition
-- Every role x resource permission combination — one row per role × endpoint
-- Every enum value that drives behavior — one row per enum value
-- Every side-effect (audit log writes, cache invalidations, notifications, websocket events, emails, background jobs) — one row per side-effect per mutation
-- Every filter/sort option — one row per option
-- Every keyboard shortcut — one row per shortcut
-- Every playback/media control — one row per control
+Target: 500-2000+ feature rows for a medium-to-large application.
 
 Format: `Module > Feature Area > Specific Action or Assertion`
 
-Examples:
-- `Cinema > Library API > List movies with pagination (page, page_size)`
-- `Cinema > Library API > Search movies by title (ILIKE)`
-- `Cinema > Library API > Filter by genre`
-- `Cinema > Library API > Filter by year`
-- `Cinema > Library API > Filter by resolution`
-- `Cinema > Library API > Sort by title ascending`
-- `Cinema > Library API > Sort by title descending`
-- `Cinema > Library API > Sort by year newest first`
-- `Cinema > Detail Page > Title displayed`
-- `Cinema > Detail Page > Year displayed`
-- `Cinema > Detail Page > Runtime displayed`
-- `Cinema > Detail Page > Genre badges visible`
-- `Cinema > Playback > Play/pause toggle`
-- `Cinema > Playback > Volume control`
-- `Cinema > Playback > Seek bar changes position`
-- `Cinema > Playback > Keyboard: space play/pause`
-- `Cinema > Playback > Keyboard: m mute`
-- `Auth > RBAC > REQUEST_ONLY blocked from POST /cinema/{id}/favorite`
-- `Auth > RBAC > LIMITED blocked from GET /settings`
+### Phase 2: Map Tests to Features
 
-### Phase 1.5: Test-Level Inventory
+After building the feature inventory FROM THE APP, now read test files and map each existing test to a feature.
 
-After inventorying features, inventory every existing test. Read every spec file and extract every `test()` / `it()` call as a separate row for Sheet 8 (Test Results).
+For each feature row from Phase 1:
+1. Search all spec files for a test that covers this feature
+2. If found, read the test body — does it validate real behavior with real data?
+3. Assign status:
 
-For each test, record:
-- **Module** — which module this test belongs to (infer from file path or describe block)
-- **Spec File** — the file name (e.g., `cinema.spec.ts`)
-- **Suite** — the `test.describe()` or `describe()` block name
-- **Test Name** — the exact string from `test('...')` or `it('...')`
-- **Status** — from test run results: PASS, FAIL, or SKIP
-- **Line** — line number in the spec file
-
-**This is a complete census of every test, not a sample.** If the app has 2,000 tests, Sheet 8 should have 2,000 rows. Use sub-agents in parallel (one per module or directory) to read all spec files simultaneously.
-
-**For SKIPPED tests:** Record the skip reason from the source code (the string in `test.skip()` or the comment). Do NOT state whether the skip reason is still valid — that requires running the test, which is a separate step. Clearly label skip reasons as "author annotation" not "verified finding."
-
-### Phase 2: Classify Coverage Across 7 Tiers
-
-For each feature in Sheet 1, assign status by cross-referencing with the test-level inventory from Phase 1.5:
-- **TESTED** (green) — a test validates real behavior with real data (value persisted, side-effect verified, assertion on content — not just status code). To classify as TESTED, you must read the test body and verify the assertions check actual values, not just element existence.
-- **SMOKE** (yellow) — a test exists but only checks rendering or absence of error (e.g., `expect(page.locator('h1')).toBeVisible()` with no content assertion)
-- **GAP** (red) — no test found for this feature after searching all spec files
+- **TESTED** (green) — a test validates real behavior with real data (value persisted, side-effect verified, assertion on content — not just status code)
+- **SMOKE** (yellow) — a test exists but only checks rendering or absence of error
+- **GAP** (red) — **no test found for this feature.** This is the critical output. Every GAP item needs a test written.
 - **SKIPPED** (purple) — test exists but excluded (.skip) — record the author's stated reason verbatim
-- **UNMAPPED** (gray) — a test exists that covers some behavior, but it hasn't been mapped to a specific feature row yet. Use this when you find tests that don't clearly correspond to any feature in the inventory — it prevents tests from being invisible.
+- **UNMAPPED** (gray) — a test exists that covers some behavior but doesn't map to any feature row
+
+**The GAP list is the deliverable.** If you find 200 features with no tests, that's 200 tests to write. Not 18. Not 35. ALL of them.
+
+### Phase 2.5: Write Tests for EVERY GAP (`--write-tests`)
+
+When `--write-tests` is provided, generate a Playwright test for EVERY feature marked GAP. Not a summary. Not a sample. Every single one.
+
+Each test must:
+- Follow the project's existing test conventions (imports, setup, helpers, fixtures)
+- Assert real behavior with real data — not just "page loads"
+- Be falsifiable — it must be possible for the test to fail
+- Validate the actual user-facing outcome, not just that a DOM element exists
+
+If there are 200 GAP items, you write 200 tests across however many spec files are needed. Group by module/feature area into logical spec files.
+
+### Phase 3: Test-Level Inventory (Sheet 8)
+
+Separately from the feature inventory, catalog every existing `test()` / `it()` call for Sheet 8 (Test Results):
+
+- **Module** — infer from file path or describe block
+- **Spec File** — the file name
+- **Suite** — the `test.describe()` block name
+- **Test Name** — the exact string from `test('...')`
+- **Status** — PENDING (not executed), SKIP (if test.skip), or PASS/FAIL (if `--run-tests`)
+- **Line** — line number
+
+This is a complete census. Use sub-agents in parallel to read all spec files.
 
 #### Tier 1 — High-impact (likely hiding real bugs)
 
@@ -361,13 +352,14 @@ A gap is "high-impact" if it's:
 
 ## Quality Gate — Self-Check Before Generating Workbook
 
-Before writing the Excel file, validate your inventory against these thresholds. If any check fails, go back and decompose further.
+Before writing the Excel file, validate against these checks. If any fails, go back and fix it.
 
-1. **Sheet 1 (Feature Coverage Map) must have 500+ rows** for any app with 50+ API endpoints and 100+ test files. If you have fewer than 300 rows, you grouped too aggressively. Go back to Phase 1 and apply the atomic decomposition rules.
-2. **Sheet 8 (Test Results) must have one row per `test()` call** found in the codebase. Cross-check: count all `test(` occurrences in spec files via grep — that number should approximately match your Sheet 8 row count.
-3. **Tests (Pass/Total) column in Sheet 1 must not be empty.** Every feature row must show how many tests cover it and how many passed, from actual test run data or from reading the test source.
-4. **No phantom features.** Every feature row must trace back to a real API endpoint, UI element, or code path you actually read. Do not invent features to inflate the count.
-5. **SKIPPED tests must cite the author's annotation verbatim** from the source code. Never state that a skipped test's reason is currently valid unless you ran the test and verified.
+1. **Sheet 1 features must come from APP SOURCE, not test files.** Verify: did you read route files, page components, model definitions to build the feature list? If your only source was spec files, STOP — you did it backwards. Go read the app.
+2. **Sheet 1 must have 500+ rows** for any app with 50+ API endpoints. If fewer than 300, you grouped too aggressively.
+3. **Every GAP must get a test when `--write-tests` is provided.** Count GAP items. Count tests written. They must match. If you found 200 GAPs and wrote 35 tests, you're not done — write the other 165.
+4. **No phantom features.** Every row must trace to a real route, component, or code path you read.
+5. **SKIPPED reasons cited verbatim** from source code. Never claim a skip reason is still valid without running the test.
+6. **Features and tests are SEPARATE inventories.** Sheet 1 = features from the app. Sheet 8 = tests from spec files. They are cross-referenced in Phase 2, not merged into one list.
 
 ## Quality Standards
 
