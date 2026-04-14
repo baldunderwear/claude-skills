@@ -26,19 +26,20 @@ Flags can be combined. `--write-tests --fix` generates missing tests then fixes 
 3. **Preserve existing rows** — keep all existing feature inventory rows and their coverage status
 4. **Add new rows** — inventory any newly discovered features or tests and append them
 5. **Re-classify changed rows** — if a spec file was modified, re-read it and update coverage status for features it covers
-6. **Always re-run tests** — test results (Sheets 8-10) are always regenerated from a fresh test run, since pass/fail status is temporal
+6. **Do NOT run tests unless `--run-tests` flag is provided** — test results (Sheets 8-10) are only populated when the user explicitly requests test execution. Without this flag, classify coverage by reading test source code (TESTED/SMOKE/GAP/SKIPPED) but leave pass/fail status as PENDING.
 7. **Update the same workbook file** — overwrite the existing file, don't create a new dated copy
 
 This means the feature inventory grows over time as you add features and tests, rather than being rebuilt from scratch each run.
 
 ### Flags
 
-- **`/e2e-audit`** — Incremental audit. Builds on existing workbook, runs tests, updates coverage. No code changes.
+- **`/e2e-audit`** — Incremental audit. Builds on existing workbook, classifies coverage from source code. No test execution, no code changes.
 - **`/e2e-audit --fresh`** — Full rebuild from scratch. Ignores existing workbook, re-inventories everything. Use after major refactors, new modules, or if the existing workbook is suspect.
-- **`/e2e-audit --refresh-tests`** — Quick mode. Keeps feature inventory as-is, just re-runs the test suite and updates Sheets 8-10 + pass/total counts in Sheet 1. Use for "did our pass rate improve?" checks.
-- **`/e2e-audit --fix`** — Audit, then enter the autonomous fix loop. Runs the full test suite, fixes application code for every failure, redeploys, re-runs only previously-failed tests, and repeats until 100% of tests pass. Updates the spreadsheet after each cycle.
-- **`/e2e-audit --write-tests`** — Audit, then generate E2E test specs for every GAP item. Does not fix app code — only writes tests.
-- **`/e2e-audit --write-tests --fix`** — The full pipeline: audit → write missing tests → fix app code → deploy → re-run → repeat until 100% pass.
+- **`/e2e-audit --run-tests`** — Run the E2E test suite and populate Sheets 8-10 with real PASS/FAIL/SKIP results. **Always ask the user for permission before executing tests against a live server.** Can combine with other flags.
+- **`/e2e-audit --refresh-tests`** — Quick mode. Keeps feature inventory as-is, runs the test suite, updates Sheets 8-10 + pass/total counts in Sheet 1. Implies `--run-tests`. Use for "did our pass rate improve?" checks.
+- **`/e2e-audit --fix`** — Audit, then enter the autonomous fix loop. Implies `--run-tests`. Runs the full test suite, fixes application code for every failure, redeploys, re-runs only previously-failed tests, and repeats until 100% of tests pass. Updates the spreadsheet after each cycle.
+- **`/e2e-audit --write-tests`** — Audit, then generate E2E test specs for every GAP item. Does not fix app code, does not run tests — only writes test files.
+- **`/e2e-audit --write-tests --fix`** — The full pipeline: audit → write missing tests → fix app code → deploy → re-run → repeat until 100% pass. Implies `--run-tests`.
 - **`/e2e-audit --baseline`** — Save this audit as a named baseline snapshot. Future runs compare against it and show deltas.
 - **`/e2e-audit --scope <module>`** — Audit only the specified module(s). Accepts comma-separated names: `--scope auth,users,orders`. Module names match the `Module` column in Sheet 1.
 - **`/e2e-audit --env <name|url>`** — Target environment by name (`prod`, `staging`, `stage`, `dev`, `local`) or URL. Resolves names from project config (CLAUDE.md, .env, docker-compose, test config). If omitted, prompt the user to choose.
@@ -287,15 +288,21 @@ Per-module pass rates.
 
 Per-file test counts and pass rates.
 
-**Test execution is MANDATORY.** Before building the workbook, run the full E2E test suite with a JSON/JUnit reporter to capture machine-readable results. Parse the output to populate Sheets 8-10 with real PASS/FAIL/SKIP data per test. Never produce placeholder "No test results available" sheets — the whole point of an audit is to know what's actually passing.
+**Test execution requires the `--run-tests` flag.** By default, the audit classifies coverage by reading test source code — it does NOT execute tests against a live server. This prevents accidentally hitting staging/production servers during an audit.
 
-**How to run tests:**
-1. Detect the test runner from package.json scripts, playwright.config, cypress.config, or CI config
-2. Run with JSON reporter: e.g., `npx playwright test --reporter=json` or equivalent
-3. Parse the JSON output to extract: spec file, suite name, test name, status, line number
-4. If the test run fails to start (missing deps, no server), ask the user for the correct command — do not skip test execution
+**When `--run-tests` is provided:**
+1. **Ask the user for permission** before executing — confirm which environment to target
+2. Detect the test runner from package.json scripts, playwright.config, cypress.config, or CI config
+3. Run with JSON reporter: e.g., `npx playwright test --reporter=json` or equivalent
+4. Parse the JSON output to extract: spec file, suite name, test name, status, line number
+5. Populate Sheets 8-10 with real PASS/FAIL/SKIP data per test
 
-**If tests genuinely cannot be run** (e.g., no staging server available, user explicitly says skip): note this prominently at the top of the gap summary with the reason, and mark Sheets 8-10 with "Tests not executed — [reason]". This should be the rare exception, not the default.
+**When `--run-tests` is NOT provided:**
+- Sheet 8 (Test Results) is populated from source code analysis: every `test()` call gets a row with status PENDING (not executed), SKIP (if `test.skip`), or TESTED (if test body contains real assertions — inferred from reading the code, not from running it)
+- Sheets 9-10 (Test Summary, Spec File Summary) show test counts from source code but no pass/fail rates
+- The gap summary notes prominently: "Test results based on source code analysis — not from live execution. Use `--run-tests` for actual pass/fail data."
+
+**Flags that imply `--run-tests`:** `--fix`, `--refresh-tests`. These modes require live test execution to function. When these flags are used, still ask the user for permission before hitting any live server.
 
 #### Sheet 11 — Fix History (--fix mode only)
 
